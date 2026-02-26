@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Notebook – Personal Flashcard Notes</title>
+  <meta name="description" content="A personal notes web app that saves your notes as handwritten-style flashcards, synced to the cloud with Google Sign-In." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Firebase compat SDK (v9 compat — works with plain script tags) -->
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+
+  <style>
+    /* ── Reset & Base ───────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #f5f0e8;
+      --card-bg: #fffef7;
+      --text: #2c2c2c;
+      --text-muted: #6b6b6b;
+      --header-bg: #1b5e20;
+      --header-text: #ffffff;
+      --ruled-line: #a8d4e6;
+      --margin-line: #e87474;
+      --btn-primary: #2e7d32;
+      --btn-primary-hover: #1b5e20;
+      --btn-danger: #c62828;
+      --btn-danger-hover: #8e0000;
+      --tag-bg: #e8f5e9;
+      --tag-text: #2e7d32;
+      --shadow: rgba(0,0,0,0.12);
+      --card-border: #d4c9a8;
+      --input-border: #ccc;
+      --input-bg: #ffffff;
+      --overlay-bg: rgba(0,0,0,0.45);
+      --pencil-color: #3a3a3a;
+      --search-bg: #ffffff;
+      --signin-bg: #f0ebe0;
+    }
+
+    .dark {
+      --bg: #1a1a2e;
+      --card-bg: #25253e;
+      --text: #e0e0e0;
+      --text-muted: #9e9e9e;
+      --header-bg: #0d3311;
+      --ruled-line: #3a506b;
+      --margin-line: #8e3a3a;
+      --btn-primary: #43a047;
+      --btn-primary-hover: #2e7d32;
+      --tag-bg: #1b3a1d;
+      --tag-text: #81c784;
+      --shadow: rgba(0,0,0,0.35);
+      --card-border: #3a3a5a;
+      --input-border: #4a4a6a;
+      --input-bg: #2a2a48;
+      --overlay-bg: rgba(0,0,0,0.65);
+      --pencil-color: #c0c0c0;
+      --search-bg: #2a2a48;
+      --signin-bg: #12122a;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      transition: background 0.35s, color 0.35s;
+    }
+
+    /* ── Loading Screen ──────────────────────────────── */
+    #loadingScreen {
+      position: fixed;
+      inset: 0;
+      background: var(--header-bg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      gap: 16px;
+    }
+
+    #loadingScreen .load-title {
+      font-family: 'Caveat', cursive;
+      font-size: 36px;
+      color: #fff;
+    }
+
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Sign-In Screen ──────────────────────────────── */
+    #signInScreen {
+      display: none;
+      min-height: 100vh;
+      background: var(--signin-bg);
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      transition: background 0.35s;
+    }
+
+    #signInScreen.visible { display: flex; }
+
+    .signin-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 48px 40px;
+      width: 100%;
+      max-width: 400px;
+      text-align: center;
+      box-shadow: 0 8px 32px var(--shadow);
+      transition: background 0.35s;
+
+      /* ruled paper on sign-in card */
+      background-image: repeating-linear-gradient(
+        transparent, transparent 27px,
+        var(--ruled-line) 27px, var(--ruled-line) 28px
+      );
+      background-position: 0 18px;
+    }
+
+    .signin-logo {
+      font-size: 56px;
+      margin-bottom: 12px;
+      display: block;
+    }
+
+    .signin-title {
+      font-family: 'Caveat', cursive;
+      font-size: 36px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .signin-tagline {
+      font-size: 14px;
+      color: var(--text-muted);
+      margin-bottom: 36px;
+      line-height: 1.5;
+    }
+
+    .btn-google {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: #fff;
+      color: #3c4043;
+      border: 1px solid #dadce0;
+      border-radius: 8px;
+      padding: 12px 24px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      transition: background 0.15s, box-shadow 0.2s, transform 0.1s;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .btn-google:hover {
+      background: #f8faff;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+      transform: translateY(-1px);
+    }
+
+    .btn-google:active { transform: scale(0.98); }
+
+    .google-icon {
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+
+    .signin-footer {
+      margin-top: 24px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Dark mode toggle on sign-in screen */
+    .signin-dark-toggle {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      background: rgba(0,0,0,0.15);
+      border: 2px solid rgba(255,255,255,0.25);
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      font-size: 20px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.2s, border-color 0.2s;
+      z-index: 10;
+    }
+
+    .signin-dark-toggle:hover {
+      border-color: rgba(255,255,255,0.6);
+      transform: rotate(20deg);
+    }
+
+    /* ── App Shell ───────────────────────────────────── */
+    #appShell { display: none; }
+    #appShell.visible { display: block; }
+
+    /* ── Header ─────────────────────────────────────── */
+    .header {
+      background: var(--header-bg);
+      color: var(--header-text);
+      padding: 0 24px;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 2px 12px var(--shadow);
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .header-title {
+      font-family: 'Caveat', cursive;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-new-card {
+      background: #ffffff;
+      color: var(--header-bg);
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.15s, box-shadow 0.2s;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+
+    .btn-new-card:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0,0,0,0.2); }
+    .btn-new-card:active { transform: scale(0.97); }
+
+    /* User avatar + name */
+    .user-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .user-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.4);
+      object-fit: cover;
+    }
+
+    .user-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: rgba(255,255,255,0.9);
+      max-width: 120px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    @media (max-width: 520px) { .user-name { display: none; } }
+
+    .btn-signout {
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.25);
+      color: rgba(255,255,255,0.85);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .btn-signout:hover { background: rgba(255,255,255,0.22); }
+
+    .dark-toggle {
+      background: none;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-radius: 50%;
+      width: 36px;
+      height: 36px;
+      font-size: 18px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+
+    .dark-toggle:hover { border-color: rgba(255,255,255,0.7); transform: rotate(20deg); }
+
+    /* Sync indicator */
+    .sync-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #69f0ae;
+      flex-shrink: 0;
+      transition: background 0.3s;
+    }
+
+    .sync-dot.syncing {
+      background: #ffd740;
+      animation: pulse 1s ease-in-out infinite;
+    }
+
+    .sync-dot.error { background: #ff5252; animation: none; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    /* ── Search / Toolbar ────────────────────────────── */
+    .toolbar {
+      max-width: 1200px;
+      margin: 20px auto 0;
+      padding: 0 20px;
+      display: flex;
+      gap: 12px;
+    }
+
+    .search-input {
+      flex: 1;
+      padding: 10px 16px;
+      border: 2px solid var(--input-border);
+      border-radius: 8px;
+      font-size: 14px;
+      background: var(--search-bg);
+      color: var(--text);
+      transition: border-color 0.2s, background 0.35s, color 0.35s;
+    }
+
+    .search-input:focus { outline: none; border-color: var(--btn-primary); }
+    .search-input::placeholder { color: var(--text-muted); }
+
+    /* ── Cards Grid ──────────────────────────────────── */
+    .cards-container {
+      max-width: 1200px;
+      margin: 24px auto;
+      padding: 0 20px 60px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 24px;
+    }
+
+    .empty-state {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 80px 20px;
+      color: var(--text-muted);
+    }
+
+    .empty-state .icon { font-size: 64px; margin-bottom: 16px; }
+    .empty-state h2 { font-family: 'Caveat', cursive; font-size: 28px; margin-bottom: 8px; color: var(--text); }
+    .empty-state p { font-size: 15px; }
+
+    /* ── Flashcard ───────────────────────────────────── */
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 4px;
+      box-shadow: 2px 3px 12px var(--shadow);
+      position: relative;
+      transition: transform 0.2s, box-shadow 0.2s, background 0.35s;
+      overflow: hidden;
+    }
+
+    .card:hover { transform: translateY(-3px); box-shadow: 3px 6px 20px var(--shadow); }
+
+    /* Red margin line */
+    .card::before {
+      content: '';
+      position: absolute;
+      left: 42px;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--margin-line);
+      opacity: 0.6;
+      z-index: 1;
+    }
+
+    .card-inner {
+      padding: 20px 20px 16px 56px;
+      background-image: repeating-linear-gradient(
+        transparent, transparent 27px,
+        var(--ruled-line) 27px, var(--ruled-line) 28px
+      );
+      background-position: 0 18px;
+      min-height: 180px;
+    }
+
+    .card-title {
+      font-family: 'Caveat', cursive;
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--pencil-color);
+      margin-bottom: 2px;
+      line-height: 28px;
+    }
+
+    .card-date {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+
+    .card-body {
+      font-family: 'Caveat', cursive;
+      font-size: 19px;
+      line-height: 28px;
+      color: var(--pencil-color);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .card-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 14px;
+    }
+
+    .tag-badge {
+      background: var(--tag-bg);
+      color: var(--tag-text);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 12px;
+      letter-spacing: 0.3px;
+      text-transform: lowercase;
+    }
+
+    .card-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 4px;
+      padding: 8px 12px;
+      border-top: 1px solid var(--card-border);
+      background: var(--card-bg);
+      transition: background 0.35s;
+    }
+
+    .card-actions button {
+      background: none;
+      border: none;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .card-actions button:hover { background: rgba(128,128,128,0.12); color: var(--text); }
+    .card-actions .btn-delete:hover { color: var(--btn-danger); }
+
+    /* ── Modal ───────────────────────────────────────── */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: var(--overlay-bg);
+      z-index: 200;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      animation: fadeIn 0.2s;
+    }
+
+    .modal-overlay.active { display: flex; }
+
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes slideUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+    .modal {
+      background: var(--card-bg);
+      border-radius: 12px;
+      width: 100%;
+      max-width: 540px;
+      box-shadow: 0 16px 48px rgba(0,0,0,0.25);
+      animation: slideUp 0.25s;
+      transition: background 0.35s;
+    }
+
+    .modal-header {
+      padding: 20px 24px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .modal-header h2 {
+      font-family: 'Caveat', cursive;
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .modal-close {
+      background: none;
+      border: none;
+      font-size: 24px;
+      cursor: pointer;
+      color: var(--text-muted);
+      padding: 4px;
+      transition: color 0.15s;
+    }
+
+    .modal-close:hover { color: var(--text); }
+
+    .modal-body { padding: 20px 24px 24px; }
+
+    .form-group { margin-bottom: 16px; }
+
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+
+    .form-group input,
+    .form-group textarea {
+      width: 100%;
+      padding: 10px 14px;
+      border: 2px solid var(--input-border);
+      border-radius: 8px;
+      font-size: 14px;
+      background: var(--input-bg);
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      transition: border-color 0.2s, background 0.35s, color 0.35s;
+    }
+
+    .form-group input:focus,
+    .form-group textarea:focus { outline: none; border-color: var(--btn-primary); }
+
+    .form-group textarea {
+      resize: vertical;
+      min-height: 120px;
+      font-family: 'Caveat', cursive;
+      font-size: 18px;
+      line-height: 28px;
+    }
+
+    /* Tag Input */
+    .tag-input-wrapper {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 12px;
+      border: 2px solid var(--input-border);
+      border-radius: 8px;
+      background: var(--input-bg);
+      cursor: text;
+      transition: border-color 0.2s, background 0.35s;
+      min-height: 42px;
+      align-items: center;
+    }
+
+    .tag-input-wrapper:focus-within { border-color: var(--btn-primary); }
+
+    .tag-chip {
+      background: var(--tag-bg);
+      color: var(--tag-text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 8px 3px 10px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      animation: fadeIn 0.15s;
+    }
+
+    .tag-chip .remove-tag {
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 14px;
+      color: var(--tag-text);
+      padding: 0;
+      line-height: 1;
+      opacity: 0.6;
+      transition: opacity 0.15s;
+    }
+
+    .tag-chip .remove-tag:hover { opacity: 1; }
+
+    .tag-input-wrapper input {
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 13px;
+      flex: 1;
+      min-width: 80px;
+      padding: 4px 0;
+      color: var(--text);
+    }
+
+    .form-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    .btn {
+      padding: 10px 24px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    .btn:active { transform: scale(0.97); }
+    .btn-cancel { background: transparent; border: 2px solid var(--input-border); color: var(--text); }
+    .btn-cancel:hover { background: rgba(128,128,128,0.08); }
+    .btn-save { background: var(--btn-primary); color: #fff; }
+    .btn-save:hover { background: var(--btn-primary-hover); }
+
+    /* ── Confirm dialog ──────────────────────────────── */
+    .confirm-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: var(--overlay-bg);
+      z-index: 250;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      animation: fadeIn 0.15s;
+    }
+
+    .confirm-overlay.active { display: flex; }
+
+    .confirm-dialog {
+      background: var(--card-bg);
+      border-radius: 12px;
+      padding: 28px;
+      width: 100%;
+      max-width: 380px;
+      text-align: center;
+      box-shadow: 0 16px 48px rgba(0,0,0,0.25);
+      animation: slideUp 0.2s;
+    }
+
+    .confirm-dialog p { font-size: 15px; margin-bottom: 20px; color: var(--text); line-height: 1.5; }
+    .confirm-dialog .form-actions { justify-content: center; }
+    .btn-danger { background: var(--btn-danger); color: #fff; }
+    .btn-danger:hover { background: var(--btn-danger-hover); }
+
+    /* ── Toast ───────────────────────────────────────── */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #323232;
+      color: #fff;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+      z-index: 300;
+      animation: slideUp 0.25s;
+      transition: opacity 0.3s;
+    }
+
+    .toast.fade-out { opacity: 0; }
+
+    /* ── Responsive ──────────────────────────────────── */
+    @media (max-width: 480px) {
+      .header { padding: 0 12px; }
+      .header-title { font-size: 22px; }
+      .btn-new-card { padding: 8px 12px; font-size: 13px; }
+      .btn-new-card .btn-label { display: none; }
+      .cards-container { grid-template-columns: 1fr; padding: 0 12px 40px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Loading Screen -->
+  <div id="loadingScreen">
+    <span class="load-title">📓 My Notebook</span>
+    <div class="spinner"></div>
+  </div>
+
+  <!-- Sign-In Screen -->
+  <div id="signInScreen">
+    <button class="signin-dark-toggle" id="signinDarkToggle" onclick="toggleDarkMode()" title="Toggle dark mode">☀️</button>
+    <div class="signin-card">
+      <span class="signin-logo">📓</span>
+      <h1 class="signin-title">My Notebook</h1>
+      <p class="signin-tagline">Your personal flashcard notes — private, beautiful, and synced to all your devices.</p>
+      <button class="btn-google" id="btnGoogleSignIn" onclick="signInWithGoogle()">
+        <!-- Google logo SVG -->
+        <svg class="google-icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+          <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+          <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+          <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+        </svg>
+        Sign in with Google
+      </button>
+      <p class="signin-footer">Your notes are private and only visible to you.</p>
+    </div>
+  </div>
+
+  <!-- App Shell (shown when signed in) -->
+  <div id="appShell">
+
+    <!-- Header -->
+    <header class="header">
+      <div class="header-left">
+        <span class="header-title">📓 My Notebook</span>
+      </div>
+      <div class="header-right">
+        <button class="btn-new-card" id="btnNewCard" onclick="openModal()">
+          <span style="font-size:18px;">+</span>
+          <span class="btn-label">New Card</span>
+        </button>
+        <div class="user-info" id="userInfo">
+          <img class="user-avatar" id="userAvatar" src="" alt="Profile photo" />
+          <span class="user-name" id="userName"></span>
+        </div>
+        <div class="sync-dot" id="syncDot" title="Synced"></div>
+        <button class="dark-toggle" id="darkToggle" onclick="toggleDarkMode()" title="Toggle dark mode">☀️</button>
+        <button class="btn-signout" onclick="signOut()">Sign out</button>
+      </div>
+    </header>
+
+    <!-- Search Bar -->
+    <div class="toolbar">
+      <input type="text" class="search-input" id="searchInput" placeholder="Search notes by title, content, or tags…" oninput="renderCards()" />
+    </div>
+
+    <!-- Cards -->
+    <main class="cards-container" id="cardsContainer"></main>
+
+  </div>
+
+  <!-- New / Edit Modal -->
+  <div class="modal-overlay" id="modalOverlay" onclick="handleOverlayClick(event)">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="modalTitle">New Card</h2>
+        <button class="modal-close" onclick="closeModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="noteTitle">Title</label>
+          <input type="text" id="noteTitle" placeholder="Enter a title…" />
+        </div>
+        <div class="form-group">
+          <label for="noteBody">Note</label>
+          <textarea id="noteBody" placeholder="Write your note here…"></textarea>
+        </div>
+        <div class="form-group">
+          <label>Tags</label>
+          <div class="tag-input-wrapper" id="tagInputWrapper" onclick="document.getElementById('tagInput').focus()">
+            <input type="text" id="tagInput" placeholder="Type a tag & press Enter…" onkeydown="handleTagKey(event)" />
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-cancel" onclick="closeModal()">Cancel</button>
+          <button class="btn btn-save" onclick="saveNote()">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Confirm -->
+  <div class="confirm-overlay" id="confirmOverlay">
+    <div class="confirm-dialog">
+      <p>Are you sure you want to delete this note? This action cannot be undone.</p>
+      <div class="form-actions">
+        <button class="btn btn-cancel" onclick="closeConfirm()">Cancel</button>
+        <button class="btn btn-danger" onclick="confirmDelete()">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ── Firebase Init ──────────────────────────────────
+    const firebaseConfig = {
+      apiKey: "AIzaSyAAELhEsZi7Aw9uhd6At7FX0Ua2MOrj874",
+      authDomain: "my-notebook-flashcards.firebaseapp.com",
+      projectId: "my-notebook-flashcards",
+      storageBucket: "my-notebook-flashcards.firebasestorage.app",
+      messagingSenderId: "476095451806",
+      appId: "1:476095451806:web:d583def3a0ebfeed92618f"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    // ── State ──────────────────────────────────────────
+    let currentUser = null;
+    let notes = [];             // local cache populated by onSnapshot
+    let unsubscribeNotes = null; // Firestore listener teardown
+    let editingId = null;
+    let deletingId = null;
+    let modalTags = [];
+
+    // ── Dark Mode ──────────────────────────────────────
+    function initDarkMode() {
+      const saved = localStorage.getItem('notebook-dark');
+      if (saved === 'true') document.body.classList.add('dark');
+      updateAllDarkToggles();
+    }
+
+    function toggleDarkMode() {
+      document.body.classList.toggle('dark');
+      localStorage.setItem('notebook-dark', document.body.classList.contains('dark'));
+      updateAllDarkToggles();
+    }
+
+    function updateAllDarkToggles() {
+      const isDark = document.body.classList.contains('dark');
+      const icon = isDark ? '🌙' : '☀️';
+      document.querySelectorAll('#darkToggle, #signinDarkToggle').forEach(btn => {
+        btn.textContent = icon;
+      });
+    }
+
+    // ── Auth ───────────────────────────────────────────
+    function signInWithGoogle() {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      auth.signInWithPopup(provider).catch(err => {
+        console.error('Sign-in error', err);
+        showToast('Sign-in failed: ' + err.message);
+      });
+    }
+
+    function signOut() {
+      auth.signOut();
+    }
+
+    // Auth state listener — this is the single source of truth
+    auth.onAuthStateChanged(user => {
+      document.getElementById('loadingScreen').style.display = 'none';
+
+      if (user) {
+        currentUser = user;
+        showApp(user);
+        startNotesListener(user.uid);
+      } else {
+        currentUser = null;
+        notes = [];
+        if (unsubscribeNotes) { unsubscribeNotes(); unsubscribeNotes = null; }
+        showSignIn();
+      }
+    });
+
+    function showApp(user) {
+      document.getElementById('signInScreen').classList.remove('visible');
+      document.getElementById('appShell').classList.add('visible');
+
+      // Populate user info in header
+      const avatar = document.getElementById('userAvatar');
+      const name = document.getElementById('userName');
+      if (user.photoURL) {
+        avatar.src = user.photoURL;
+        avatar.style.display = 'block';
+      } else {
+        avatar.style.display = 'none';
+      }
+      name.textContent = user.displayName || user.email || '';
+    }
+
+    function showSignIn() {
+      document.getElementById('appShell').classList.remove('visible');
+      document.getElementById('signInScreen').classList.add('visible');
+    }
+
+    // ── Firestore Real-time Listener ───────────────────
+    function startNotesListener(uid) {
+      setSyncState('syncing');
+      const colRef = db.collection('users').doc(uid).collection('notes')
+                       .orderBy('createdAt', 'desc');
+
+      unsubscribeNotes = colRef.onSnapshot(snap => {
+        notes = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        setSyncState('synced');
+        renderCards();
+      }, err => {
+        console.error('Firestore error', err);
+        setSyncState('error');
+        showToast('Sync error – check your connection.');
+      });
+    }
+
+    function setSyncState(state) {
+      const dot = document.getElementById('syncDot');
+      if (!dot) return;
+      dot.className = 'sync-dot';
+      if (state === 'syncing') { dot.classList.add('syncing'); dot.title = 'Syncing…'; }
+      else if (state === 'error') { dot.classList.add('error'); dot.title = 'Sync error'; }
+      else { dot.title = 'Synced'; }
+    }
+
+    // ── Render ──────────────────────────────────────────
+    function renderCards() {
+      const container = document.getElementById('cardsContainer');
+      const query = (document.getElementById('searchInput')?.value || '').toLowerCase().trim();
+
+      let filtered = notes;
+      if (query) {
+        filtered = notes.filter(n =>
+          (n.title || '').toLowerCase().includes(query) ||
+          (n.body || '').toLowerCase().includes(query) ||
+          (n.tags || []).some(t => t.toLowerCase().includes(query))
+        );
+      }
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="icon">📝</div>
+            <h2>${query ? 'No matching notes' : 'No notes yet'}</h2>
+            <p>${query ? 'Try a different search term.' : 'Click the "New Card" button to create your first flashcard!'}</p>
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(note => {
+        const ts = note.createdAt?.toDate ? note.createdAt.toDate().getTime() : (note.createdAt || Date.now());
+        return `
+          <div class="card" data-id="${note.id}">
+            <div class="card-inner">
+              <div class="card-title">${escapeHtml(note.title || '')}</div>
+              <div class="card-date">${formatDate(ts)}</div>
+              <div class="card-body">${escapeHtml(note.body || '')}</div>
+              ${note.tags && note.tags.length ? `
+                <div class="card-tags">
+                  ${note.tags.map(tag => `<span class="tag-badge">${escapeHtml(tag)}</span>`).join('')}
+                </div>` : ''}
+            </div>
+            <div class="card-actions">
+              <button onclick="copyNote('${note.id}')" title="Copy to clipboard">📋 Copy</button>
+              <button onclick="editNote('${note.id}')" title="Edit note">✏️ Edit</button>
+              <button class="btn-delete" onclick="deleteNote('${note.id}')" title="Delete note">🗑️ Delete</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    // ── Utility ─────────────────────────────────────────
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    function formatDate(ts) {
+      return new Date(ts).toLocaleDateString('en-US', {
+        year: 'numeric', month: 'short', day: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      });
+    }
+
+    // ── Modal ────────────────────────────────────────────
+    function openModal(id) {
+      editingId = id || null;
+      modalTags = [];
+      const titleEl = document.getElementById('noteTitle');
+      const bodyEl = document.getElementById('noteBody');
+      document.getElementById('modalTitle').textContent = id ? 'Edit Card' : 'New Card';
+
+      if (id) {
+        const note = notes.find(n => n.id === id);
+        if (!note) return;
+        titleEl.value = note.title || '';
+        bodyEl.value = note.body || '';
+        modalTags = [...(note.tags || [])];
+      } else {
+        titleEl.value = '';
+        bodyEl.value = '';
+      }
+
+      renderModalTags();
+      document.getElementById('modalOverlay').classList.add('active');
+      setTimeout(() => titleEl.focus(), 100);
+    }
+
+    function closeModal() {
+      document.getElementById('modalOverlay').classList.remove('active');
+      editingId = null;
+      modalTags = [];
+    }
+
+    function handleOverlayClick(e) {
+      if (e.target === document.getElementById('modalOverlay')) closeModal();
+    }
+
+    // ── Tags ─────────────────────────────────────────────
+    function renderModalTags() {
+      const wrapper = document.getElementById('tagInputWrapper');
+      const input = document.getElementById('tagInput');
+      wrapper.querySelectorAll('.tag-chip').forEach(c => c.remove());
+      modalTags.forEach((tag, i) => {
+        const chip = document.createElement('span');
+        chip.className = 'tag-chip';
+        chip.innerHTML = `${escapeHtml(tag)}<button class="remove-tag" onclick="removeTag(${i})">&times;</button>`;
+        wrapper.insertBefore(chip, input);
+      });
+    }
+
+    function handleTagKey(e) {
+      if (e.key === 'Enter' || e.key === ',') {
+        e.preventDefault();
+        const val = e.target.value.trim().replace(/,/g, '');
+        if (val && !modalTags.includes(val)) { modalTags.push(val); renderModalTags(); }
+        e.target.value = '';
+      }
+      if (e.key === 'Backspace' && !e.target.value && modalTags.length) {
+        modalTags.pop();
+        renderModalTags();
+      }
+    }
+
+    function removeTag(index) {
+      modalTags.splice(index, 1);
+      renderModalTags();
+    }
+
+    // ── Save (Firestore) ─────────────────────────────────
+    async function saveNote() {
+      if (!currentUser) return;
+      const title = document.getElementById('noteTitle').value.trim();
+      const body  = document.getElementById('noteBody').value.trim();
+
+      if (!title) { showToast('Please enter a title.'); document.getElementById('noteTitle').focus(); return; }
+      if (!body)  { showToast('Please enter a note.');  document.getElementById('noteBody').focus();  return; }
+
+      setSyncState('syncing');
+
+      const colRef = db.collection('users').doc(currentUser.uid).collection('notes');
+
+      try {
+        if (editingId) {
+          await colRef.doc(editingId).update({
+            title, body,
+            tags: [...modalTags],
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+          showToast('Note updated! ✏️');
+        } else {
+          await colRef.add({
+            title, body,
+            tags: [...modalTags],
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+          showToast('Note saved! 📝');
+        }
+        closeModal();
+      } catch (err) {
+        console.error('Save error', err);
+        showToast('Error saving note: ' + err.message);
+        setSyncState('error');
+      }
+    }
+
+    // ── Actions ──────────────────────────────────────────
+    function copyNote(id) {
+      const note = notes.find(n => n.id === id);
+      if (!note) return;
+      const text = `${note.title}\n\n${note.body}${note.tags && note.tags.length ? '\n\nTags: ' + note.tags.join(', ') : ''}`;
+      navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard! 📋'));
+    }
+
+    function editNote(id) { openModal(id); }
+
+    function deleteNote(id) {
+      deletingId = id;
+      document.getElementById('confirmOverlay').classList.add('active');
+    }
+
+    function closeConfirm() {
+      document.getElementById('confirmOverlay').classList.remove('active');
+      deletingId = null;
+    }
+
+    async function confirmDelete() {
+      if (!currentUser || !deletingId) return;
+      setSyncState('syncing');
+      try {
+        await db.collection('users').doc(currentUser.uid).collection('notes').doc(deletingId).delete();
+        showToast('Note deleted. 🗑️');
+      } catch (err) {
+        console.error('Delete error', err);
+        showToast('Error deleting note: ' + err.message);
+        setSyncState('error');
+      }
+      closeConfirm();
+    }
+
+    // ── Toast ─────────────────────────────────────────────
+    function showToast(msg) {
+      const existing = document.querySelector('.toast');
+      if (existing) existing.remove();
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.textContent = msg;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.classList.add('fade-out'), 2200);
+      setTimeout(() => toast.remove(), 2700);
+    }
+
+    // ── Keyboard shortcuts ────────────────────────────────
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (document.getElementById('confirmOverlay').classList.contains('active')) closeConfirm();
+        else if (document.getElementById('modalOverlay').classList.contains('active')) closeModal();
+      }
+    });
+
+    // ── Init ──────────────────────────────────────────────
+    initDarkMode();
+  </script>
+</body>
+</html>
